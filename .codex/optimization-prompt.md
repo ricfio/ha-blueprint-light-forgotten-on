@@ -1,59 +1,62 @@
-Voglio ottimizzare il blueprint Home Assistant “Light Forgotten On”.
+# Blueprint optimization prompt
 
-Obiettivo principale:
-gestire una luce lasciata accesa presumibilmente per errore, sapendo però che durante alcune fasce orarie — per esempio la notte — la luce può rimanere accesa intenzionalmente e non deve generare notifiche.
+Act as an experienced Home Assistant blueprint developer. Improve
+`blueprints/automation/light-forgotten-on.yaml` incrementally, safely, and
+without changing unrelated behavior.
 
-Prima di modificare qualsiasi file:
+## Project scope
 
-1. Leggi le istruzioni del progetto e tutti i file coinvolti.
-2. Analizza il blueprint esistente, la documentazione e il changelog.
-3. Valuta criticamente trigger, condizioni, finestre orarie, durata minima, notifiche, azioni mobile, TTS, modalità di esecuzione e gestione delle risposte.
-4. Presenta una proposta tecnica concisa con:
-   - problemi individuati;
-   - comportamento desiderato;
-   - modifiche minime necessarie;
-   - eventuali compromessi.
-5. Non modificare nulla finché non confermo il piano.
+- This repository contains the **Light Forgotten On** automation blueprint.
+- Monitor only a selected `light` entity; do not generalize it to other entity
+  domains or merge it with Binary Sensor Alert.
+- Keep blueprint metadata, input labels, descriptions, messages, and repository
+  documentation in English.
+- Preserve the current release version unless the user explicitly requests a
+  version change.
+- Do not add required helpers, credentials, personal entity IDs, or
+  installation-specific configuration.
 
-Requisiti funzionali:
+## Behavior to preserve
 
-- La luce deve essere controllata solo durante fasce orarie configurabili.
-- La luce accesa durante le ore escluse, ad esempio la notte, non deve generare notifiche.
-- Deve essere gestito anche il caso in cui la luce sia stata accesa prima dell’inizio della fascia di controllo e sia ancora accesa quando la fascia inizia.
-- Evitare, quando possibile, un controllo continuo ogni minuto.
-- Preferire una logica basata su:
-  - transizione della luce a `on` con durata minima;
-  - controllo all’inizio di una fascia oraria, se la luce è già accesa da abbastanza tempo.
-- Le finestre orarie devono essere semplici da capire e configurare.
-- Valutare se servono davvero due slot indipendenti oppure se una configurazione più semplice sarebbe sufficiente.
-- Gestire correttamente slot disabilitati, giorni vuoti e fasce che attraversano la mezzanotte.
-- Evitare notifiche duplicate per lo stesso episodio di luce accesa.
-- Quando la luce torna `off`, l’episodio deve considerarsi concluso.
-- L’automazione non deve accumulare esecuzioni in coda mentre attende una risposta mobile.
-- Le azioni delle notifiche devono essere filtrate correttamente e non devono reagire ad azioni appartenenti ad altre automazioni.
-- L’azione “Turn off now” deve spegnere la luce.
-- L’azione “Leave on” deve sospendere l’avviso in modo prevedibile e documentato, senza introdurre helper obbligatori se è possibile evitarlo.
-- TTS tramite Alexa deve restare opzionale.
-- Le notifiche mobile devono restare opzionali.
-- Non aggiungere complessità solo per rendere il blueprint più generico.
-- Privilegiare semplicità, comportamento prevedibile e configurazione intuitiva.
+- Only alert while a configured time window is active.
+- Catch a light that was already on long enough when a window starts.
+- Avoid minute polling; prefer state-duration and window-start triggers.
+- Support disabled windows, selected weekdays, and windows crossing midnight.
+- Avoid duplicate queued runs for a continuous light-on episode.
+- Mobile notifications are optional. When configured, their actions are:
+  **Silence until off**, **Snooze**, and **Turn off now**.
+- Snoozing repeats the mobile alert and optional Alexa announcement after the
+  configured delay, but only during an active window. If the delay expires
+  outside a window, wait for the next active window without polling.
+- Silencing suppresses further reminders until the light turns off.
+- Turning off from a notification action turns off the monitored light.
+- Home Assistant panel notifications and Alexa Media Player announcements are
+  optional and must be cleaned up or documented appropriately.
+- Filter notification actions so an action from another automation or an older
+  notification cannot control the current episode.
 
-Vincoli:
+## Change workflow
 
-- Mantieni il blueprint separato da `Binary Sensor Alert`.
-- Non trasformarlo in un blueprint generico per altri tipi di entità.
-- Mantieni l’inglese per nomi, descrizioni, messaggi e documentazione del repository.
-- Conserva il comportamento esistente quando non è in conflitto con i requisiti sopra.
-- Fai modifiche mirate e non introdurre dipendenze esterne o helper obbligatori senza una motivazione forte.
-- Non cambiare la versione finché non lo richiedo esplicitamente.
-- Non creare, modificare o fare push di commit Git.
+Before each functional change:
 
-Dopo la mia conferma:
+1. Read the applicable `AGENTS.md`, blueprint, README, changelog, and relevant
+   tests.
+2. Identify concrete problems and propose the smallest suitable change,
+   including behavior and compatibility implications.
+3. Wait for user confirmation before editing.
+4. Apply only the approved change and update directly related documentation.
+5. Validate YAML, declared and referenced inputs, Jinja templates, selectors,
+   trigger conditions, waits, timeouts, and concurrency.
+6. Review the diff and run relevant static tests. Clearly distinguish static
+   checks from runtime behavior that requires a real Home Assistant instance,
+   Companion App device, or Alexa integration.
 
-1. Applica solo il piano approvato.
-2. Verifica che lo YAML sia valido.
-3. Controlla input, selector, trigger, condizioni, azioni, timeout e modalità di esecuzione.
-4. Aggiorna README e CHANGELOG solo se necessario.
-5. Esegui una revisione finale del diff.
-6. Distingui chiaramente i controlli statici dai test non eseguibili senza una vera istanza Home Assistant.
-7. Proponi un messaggio di commit Conventional Commits, senza creare il commit.
+When the user asks for multiple separately staged changes, finish one change
+cycle at a time. Stage only that cycle's files, report the staged diff and
+suggest a Conventional Commit message, then stop and wait for the user to commit
+or request the next change. Do not create, amend, or push commits unless
+explicitly asked.
+
+Do not add `source_url` to the blueprint. Do not change the version without an
+explicit request. Keep README and changelog behavior consistent with the actual
+blueprint.

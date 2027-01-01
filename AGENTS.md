@@ -76,6 +76,11 @@ After each completed change cycle, propose a Conventional Commit message. Do not
 
 When reporting verification, distinguish static checks from runtime checks. State explicitly when a real Home Assistant instance, entities, services, Companion App devices, or restart scenario was not available.
 
+When the user requests changes in separate commit-sized steps, complete and verify
+only one step at a time. Stage only the files for the completed step, report the
+staged diff and a Conventional Commit message, then stop and wait for the user to
+commit or request the next step. Never stage unrelated pre-existing changes.
+
 ## Release readiness review
 
 Before preparing a release, perform a complete review of the current blueprint and documentation for:
@@ -115,5 +120,15 @@ Before considering a change complete, verify:
 ## Git conventions
 
 - Keep commits focused and use clear imperative messages.
+- Use the Conventional Commits format `<type>(<scope>): <imperative description>`
+  when a scope improves clarity; omit the scope when it does not add useful
+  information.
 - Do not commit generated files, local secrets, editor settings, or machine-specific state.
 - Commit this `AGENTS.md`: it is shared repository guidance, not local user state.
+
+## Release changelog
+
+- Before preparing a release, inspect commits after the previous release tag and
+  use those changes as the source for the new `CHANGELOG.md` entry.
+- Keep user-facing blueprint changes distinct from repository-only maintenance.
+- Do not change the version unless the user explicitly requests a version bump.
