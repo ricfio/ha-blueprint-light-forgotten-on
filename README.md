@@ -90,6 +90,20 @@ the overnight window starts; for example, a Monday window from `22:00` to
 - Alexa announcements require Alexa Media Player and a selected speaker with a
   matching `notify.alexa_media_<speaker_name>` service.
 
+## Validation
+
+Install the test dependencies and run the static blueprint checks:
+
+```bash
+python3 -m pip install -r requirements-test.txt
+python3 -m unittest discover -s tests -v
+```
+
+These tests parse the blueprint YAML and Jinja templates and check selected
+trigger, schedule, snooze, notification-action, and episode-ending behavior.
+They do not replace testing the automation in a running Home Assistant
+instance with real entities and notification services.
+
 ## License
 
 Released under the [MIT License](LICENSE).
