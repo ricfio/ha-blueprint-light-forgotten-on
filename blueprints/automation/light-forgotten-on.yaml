@@ -463,33 +463,28 @@ action:
                                         to: "off"
                                       - platform: time
                                         at: !input slot1_start
+                                        id: slot1_start
                                       - platform: time
                                         at: !input slot2_start
+                                        id: slot2_start
 
                                   - variables:
                                       window_active_now: >
-                                        {% set current = now() %}
-                                        {% set weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] %}
-                                        {% set today = weekdays[current.weekday()] %}
-                                        {% set yesterday = weekdays[(current.weekday() - 1) % 7] %}
-                                        {% set current_time = current.strftime('%H:%M:%S') %}
                                         {% set days1 = slot1_days if slot1_days is iterable and slot1_days is not string else [] %}
                                         {% set days2 = slot2_days if slot2_days is iterable and slot2_days is not string else [] %}
-                                        {% set active1 = days1 | length > 0 and (
-                                           (slot1_start <= slot1_stop and today in days1 and slot1_start <= current_time <= slot1_stop) or
-                                           (slot1_start > slot1_stop and
-                                            ((today in days1 and current_time >= slot1_start) or
-                                             (yesterday in days1 and current_time <= slot1_stop))
-                                           )
-                                        ) %}
-                                        {% set active2 = days2 | length > 0 and (
-                                           (slot2_start <= slot2_stop and today in days2 and slot2_start <= current_time <= slot2_stop) or
-                                           (slot2_start > slot2_stop and
-                                            ((today in days2 and current_time >= slot2_start) or
-                                             (yesterday in days2 and current_time <= slot2_stop))
-                                           )
-                                        ) %}
-                                        {{ active1 or active2 }}
+                                        {% set today = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'][now().weekday()] %}
+                                        {% set matching_start =
+                                           (wait.trigger.id == 'slot1_start' and
+                                            (today in days1 or
+                                             (slot1_start == slot2_start and today in days2))) or
+                                           (wait.trigger.id == 'slot2_start' and
+                                            (today in days2 or
+                                             (slot1_start == slot2_start and today in days1))) %}
+                                        {{ wait.trigger is not none and wait.trigger.platform == 'time' and
+                                           matching_start }}
+
+                                      episode_ended: >
+                                        {{ wait.trigger is not none and wait.trigger.platform == 'state' }}
 
                                   - choose:
                                       - conditions:
@@ -509,6 +504,8 @@ action:
                                           - variables:
                                               episode_silenced: true
                                           - wait_template: "{{ is_state(light_entity, 'off') }}"
+                                          - variables:
+                                              episode_ended: true
                                       - conditions:
                                           - condition: template
                                             value_template: >
@@ -519,16 +516,13 @@ action:
                                           - service: light.turn_off
                                             target:
                                               entity_id: !input light_entity
+                                          - wait_template: "{{ is_state(light_entity, 'off') }}"
+                                          - variables:
+                                              episode_ended: true
                             until:
                               - condition: template
                                 value_template: >
-                                  {{ episode_ended | bool or is_state(light_entity, 'off') or
-                                     (wait.trigger is not none and wait.trigger.platform == 'state') or
-                                     window_active_now | bool or
-                                     (wait.trigger is not none and wait.trigger.platform == 'event' and
-                                      wait.trigger.event.data.get('action', '') in
-                                      ['SILENCE_' ~ automation_slug ~ '_' ~ notification_token,
-                                       'TURN_OFF_' ~ automation_slug ~ '_' ~ notification_token]) }}
+                                  {{ episode_ended | bool or window_active_now | bool }}
 
                 - conditions:
                     - condition: template

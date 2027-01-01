@@ -23,6 +23,44 @@ def load_blueprint():
 
 
 class BlueprintTest(unittest.TestCase):
+    def test_snooze_wait_uses_window_start_ids_and_selected_days(self):
+        document = load_blueprint()
+        start_trigger_ids = []
+        window_check_templates = []
+
+        def find_schedule_waits(value):
+            if isinstance(value, dict):
+                wait_triggers = value.get("wait_for_trigger", [])
+                start_trigger_ids.extend(
+                    trigger.get("id")
+                    for trigger in wait_triggers
+                    if trigger.get("platform") == "time"
+                )
+                variables = value.get("variables", {})
+                if (
+                    isinstance(variables, dict)
+                    and isinstance(variables.get("window_active_now"), str)
+                ):
+                    window_check_templates.append(variables["window_active_now"])
+                for child in value.values():
+                    find_schedule_waits(child)
+            elif isinstance(value, list):
+                for child in value:
+                    find_schedule_waits(child)
+
+        find_schedule_waits(document["action"])
+        self.assertIn("slot1_start", start_trigger_ids)
+        self.assertIn("slot2_start", start_trigger_ids)
+
+        schedule_check = next(
+            template
+            for template in window_check_templates
+            if "wait.trigger.id == 'slot1_start'" in template
+        )
+        self.assertIn("today in days1", schedule_check)
+        self.assertIn("today in days2", schedule_check)
+        self.assertIn("slot1_start == slot2_start", schedule_check)
+
     def test_snooze_timeout_repeats_alert_until_episode_ends(self):
         document = load_blueprint()
         source = BLUEPRINT.read_text(encoding="utf-8")
