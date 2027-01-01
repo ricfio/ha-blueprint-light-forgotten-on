@@ -1,0 +1,587 @@
+blueprint:
+  name: "Light Forgotten On"
+  description: |
+    **Light Forgotten On**
+    Version: `0.1.0`
+
+    Alerts when a light has been left on continuously for a configured duration
+    during one of up to two configured time windows.
+
+    Each window has its own active days and start/stop times. A window is
+    disabled when no days are selected. Overnight windows are supported; their
+    selected day refers to the day on which the window starts.
+
+    Mobile notifications are optional and provide actions to silence the
+    episode, snooze it for a configurable duration, or turn the light off.
+    Snoozed alerts repeat during an active window until the light turns off or
+    the episode is silenced.
+
+    Alerts can also appear in the Home Assistant notification panel. Alexa
+    Media Player announcements are optional and repeat with snoozed alerts.
+    No helpers are required.
+
+  domain: automation
+  author: "Riccardo Fiorenza (ricfio)"
+
+  input:
+
+    # ── LIGHT ───────────────────────────────────────────────────────────────
+    light_entity:
+      name: "Light to monitor"
+      description: "The light entity to check."
+      selector:
+        entity:
+          domain: light
+
+    duration_time:
+      name: "Minimum duration"
+      description: "How long the light must stay continuously on to trigger an alert (HH:MM:SS)."
+      default: "08:00:00"
+      selector:
+        time:
+
+    # ── TIME WINDOW SLOT 1 ───────────────────────────────────────────────────
+    slot1_days:
+      name: "Slot 1 — active days"
+      description: "Days on which this window starts. Leave empty to disable the window."
+      default: ["mon", "tue", "wed", "thu", "fri"]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: "Monday"
+              value: "mon"
+            - label: "Tuesday"
+              value: "tue"
+            - label: "Wednesday"
+              value: "wed"
+            - label: "Thursday"
+              value: "thu"
+            - label: "Friday"
+              value: "fri"
+            - label: "Saturday"
+              value: "sat"
+            - label: "Sunday"
+              value: "sun"
+
+    slot1_start:
+      name: "Slot 1 — check start time"
+      description: "Start of the check window. A stop time earlier than the start time means the window runs overnight."
+      default: "07:00:00"
+      selector:
+        time:
+
+    slot1_stop:
+      name: "Slot 1 — check stop time"
+      description: "End of the check window. The selected days refer to the day on which an overnight window starts."
+      default: "13:00:00"
+      selector:
+        time:
+
+    # ── TIME WINDOW SLOT 2 ───────────────────────────────────────────────────
+    slot2_days:
+      name: "Slot 2 — active days"
+      description: "Days on which this window starts. Leave empty to disable the window."
+      default: ["sat", "sun"]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: "Monday"
+              value: "mon"
+            - label: "Tuesday"
+              value: "tue"
+            - label: "Wednesday"
+              value: "wed"
+            - label: "Thursday"
+              value: "thu"
+            - label: "Friday"
+              value: "fri"
+            - label: "Saturday"
+              value: "sat"
+            - label: "Sunday"
+              value: "sun"
+
+    slot2_start:
+      name: "Slot 2 — check start time"
+      description: "Start of the check window. A stop time earlier than the start time means the window runs overnight."
+      default: "08:00:00"
+      selector:
+        time:
+
+    slot2_stop:
+      name: "Slot 2 — check stop time"
+      description: "End of the check window. The selected days refer to the day on which an overnight window starts."
+      default: "13:00:00"
+      selector:
+        time:
+
+    # ── NOTIFICATIONS ────────────────────────────────────────────────────────
+    notification_message:
+      name: "Notification message"
+      default: "A light has been left on for too long."
+      selector:
+        text:
+
+    notification_hass:
+      name: "Home Assistant notification"
+      description: "Create a persistent notification in the Home Assistant notification panel. It is updated on snoozed reminders and dismissed when the light turns off or the episode is silenced."
+      default: true
+      selector:
+        boolean:
+
+    snooze_minutes:
+      name: "Snooze duration (minutes)"
+      description: "Time before a snoozed alert is sent again. Suggested values: 15, 30, 60 (1 hour), or 120 (2 hours). Choose any whole number from 1 to 1440."
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 1440
+          step: 1
+          unit_of_measurement: "min"
+          mode: box
+
+    push_devices:
+      name: "Push notification devices"
+      description: "Optional. Select one or more Home Assistant Companion App devices to receive notifications with response actions."
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+
+    tts_speakers:
+      name: "TTS speakers (optional)"
+      description: "One or more Alexa Media Player speakers. Leave empty to disable."
+      default: []
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+
+# ── VARIABLES ────────────────────────────────────────────────────────────────
+variables:
+  light_entity: !input light_entity
+  duration_time: !input duration_time
+  notification_hass: !input notification_hass
+  snooze_minutes: !input snooze_minutes
+  push_devices: !input push_devices
+  tts_speakers: !input tts_speakers
+  slot1_days: !input slot1_days
+  slot1_start: !input slot1_start
+  slot1_stop: !input slot1_stop
+  slot2_days: !input slot2_days
+  slot2_start: !input slot2_start
+  slot2_stop: !input slot2_stop
+
+  automation_slug: "{{ this.entity_id | replace('.', '_') | upper }}"
+
+  duration_seconds: >
+    {% set parts = duration_time.split(':') %}
+    {{ (parts[0] | int) * 3600 + (parts[1] | int) * 60 + (parts[2] | int) }}
+
+  slot1_active: >
+    {% set days = slot1_days if slot1_days is iterable and slot1_days is not string else [] %}
+    {% set weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] %}
+    {% set current = now() %}
+    {% set today = weekdays[current.weekday()] %}
+    {% set yesterday = weekdays[(current.weekday() - 1) % 7] %}
+    {% set current_time = current.strftime('%H:%M:%S') %}
+    {% if days | length == 0 %}
+      false
+    {% elif slot1_start <= slot1_stop %}
+      {{ today in days and slot1_start <= current_time <= slot1_stop }}
+    {% else %}
+      {{ (today in days and current_time >= slot1_start) or
+         (yesterday in days and current_time <= slot1_stop) }}
+    {% endif %}
+
+  slot2_active: >
+    {% set days = slot2_days if slot2_days is iterable and slot2_days is not string else [] %}
+    {% set weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] %}
+    {% set current = now() %}
+    {% set today = weekdays[current.weekday()] %}
+    {% set yesterday = weekdays[(current.weekday() - 1) % 7] %}
+    {% set current_time = current.strftime('%H:%M:%S') %}
+    {% if days | length == 0 %}
+      false
+    {% elif slot2_start <= slot2_stop %}
+      {{ today in days and slot2_start <= current_time <= slot2_stop }}
+    {% else %}
+      {{ (today in days and current_time >= slot2_start) or
+         (yesterday in days and current_time <= slot2_stop) }}
+    {% endif %}
+
+# ── TRIGGERS ─────────────────────────────────────────────────────────────────
+trigger:
+  - platform: state
+    entity_id: !input light_entity
+    to: "on"
+    for: !input duration_time
+    id: light_on_for_duration
+  - platform: time
+    at: !input slot1_start
+    id: slot1_start
+  - platform: time
+    at: !input slot2_start
+    id: slot2_start
+
+# ── CONDITIONS ───────────────────────────────────────────────────────────────
+condition:
+  - condition: state
+    entity_id: !input light_entity
+    state: "on"
+
+  - condition: template
+    value_template: >
+      {{ states[light_entity] is not none and
+         (now() - states[light_entity].last_changed).total_seconds() >= duration_seconds }}
+
+  - condition: template
+    value_template: "{{ slot1_active | bool or slot2_active | bool }}"
+
+# ── ACTIONS ──────────────────────────────────────────────────────────────────
+action:
+  - variables:
+      episode_silenced: false
+      episode_ended: false
+
+  - if:
+      - condition: template
+        value_template: "{{ push_devices | length > 0 }}"
+    then:
+      - repeat:
+          sequence:
+            - variables:
+                notification_token: "{{ context.id }}_{{ now().timestamp() | int }}"
+
+            - if:
+                - condition: template
+                  value_template: "{{ notification_hass }}"
+              then:
+                - service: persistent_notification.create
+                  data:
+                    notification_id: "light_forgotten_on_{{ automation_slug }}"
+                    title: "💡 Forgotten light!"
+                    message: !input notification_message
+
+            - repeat:
+                for_each: "{{ push_devices }}"
+                sequence:
+                  - service: "notify.mobile_app_{{ device_attr(repeat.item, 'name') | slugify }}"
+                    data:
+                      title: "💡 Forgotten light!"
+                      message: !input notification_message
+                      data:
+                        tag: "light-forgotten-on-{{ automation_slug }}"
+                        actions:
+                          - action: "SILENCE_{{ automation_slug }}_{{ notification_token }}"
+                            title: "🔕 Silence until off"
+                          - action: "SNOOZE_{{ automation_slug }}_{{ notification_token }}"
+                            title: "⏰ Snooze {{ snooze_minutes }} min"
+                          - action: "TURN_OFF_{{ automation_slug }}_{{ notification_token }}"
+                            title: "🔴 Turn off now"
+
+            - if:
+                - condition: template
+                  value_template: "{{ tts_speakers | length > 0 }}"
+              then:
+                - repeat:
+                    for_each: "{{ tts_speakers }}"
+                    sequence:
+                      - service: "notify.alexa_media_{{ repeat.item | replace('media_player.', '') | slugify }}"
+                        data:
+                          message: !input notification_message
+                          data:
+                            type: announce
+
+            - if:
+                - condition: state
+                  entity_id: !input light_entity
+                  state: "on"
+              then:
+                - wait_for_trigger:
+                    - platform: event
+                      event_type: mobile_app_notification_action
+                      event_data:
+                        action: "SILENCE_{{ automation_slug }}_{{ notification_token }}"
+                    - platform: event
+                      event_type: mobile_app_notification_action
+                      event_data:
+                        action: "SNOOZE_{{ automation_slug }}_{{ notification_token }}"
+                    - platform: event
+                      event_type: mobile_app_notification_action
+                      event_data:
+                        action: "TURN_OFF_{{ automation_slug }}_{{ notification_token }}"
+                    - platform: state
+                      entity_id: !input light_entity
+                      to: "off"
+              else:
+                - variables:
+                    episode_ended: true
+
+            - choose:
+                - conditions:
+                    - condition: template
+                      value_template: >
+                        {{ wait.trigger is not none and wait.trigger.platform == 'event' and
+                           wait.trigger.event.data.get('action', '') ==
+                           'SILENCE_' ~ automation_slug ~ '_' ~ notification_token }}
+                  sequence:
+                    - if:
+                        - condition: template
+                          value_template: "{{ notification_hass }}"
+                      then:
+                        - service: persistent_notification.dismiss
+                          data:
+                            notification_id: "light_forgotten_on_{{ automation_slug }}"
+                    - variables:
+                        episode_silenced: true
+                    - wait_template: "{{ is_state(light_entity, 'off') }}"
+                    - variables:
+                        episode_ended: true
+
+                - conditions:
+                    - condition: template
+                      value_template: >
+                        {{ wait.trigger is not none and wait.trigger.platform == 'event' and
+                           wait.trigger.event.data.get('action', '') ==
+                           'SNOOZE_' ~ automation_slug ~ '_' ~ notification_token }}
+                  sequence:
+                    - repeat:
+                        sequence:
+                          - wait_for_trigger:
+                              - platform: event
+                                event_type: mobile_app_notification_action
+                                event_data:
+                                  action: "SILENCE_{{ automation_slug }}_{{ notification_token }}"
+                              - platform: event
+                                event_type: mobile_app_notification_action
+                                event_data:
+                                  action: "SNOOZE_{{ automation_slug }}_{{ notification_token }}"
+                              - platform: event
+                                event_type: mobile_app_notification_action
+                                event_data:
+                                  action: "TURN_OFF_{{ automation_slug }}_{{ notification_token }}"
+                              - platform: state
+                                entity_id: !input light_entity
+                                to: "off"
+                            timeout:
+                              seconds: "{{ (snooze_minutes | int) * 60 }}"
+                            continue_on_timeout: true
+
+                          - choose:
+                              - conditions:
+                                  - condition: template
+                                    value_template: >
+                                      {{ wait.trigger is not none and wait.trigger.platform == 'event' and
+                                         wait.trigger.event.data.get('action', '') ==
+                                         'SILENCE_' ~ automation_slug ~ '_' ~ notification_token }}
+                                sequence:
+                                  - if:
+                                      - condition: template
+                                        value_template: "{{ notification_hass }}"
+                                    then:
+                                      - service: persistent_notification.dismiss
+                                        data:
+                                          notification_id: "light_forgotten_on_{{ automation_slug }}"
+                                  - variables:
+                                      episode_silenced: true
+                                  - wait_template: "{{ is_state(light_entity, 'off') }}"
+                                  - variables:
+                                      episode_ended: true
+                              - conditions:
+                                  - condition: template
+                                    value_template: >
+                                      {{ wait.trigger is not none and wait.trigger.platform == 'event' and
+                                         wait.trigger.event.data.get('action', '') ==
+                                         'TURN_OFF_' ~ automation_slug ~ '_' ~ notification_token }}
+                                sequence:
+                                  - service: light.turn_off
+                                    target:
+                                      entity_id: !input light_entity
+
+                        until:
+                          - condition: template
+                            value_template: >
+                              {{ wait.trigger is none or episode_ended | bool or
+                                 is_state(light_entity, 'off') or
+                                 (wait.trigger is not none and wait.trigger.platform == 'state') or
+                                 (wait.trigger is not none and wait.trigger.platform == 'event' and
+                                  wait.trigger.event.data.get('action', '') in
+                                  ['SILENCE_' ~ automation_slug ~ '_' ~ notification_token,
+                                   'TURN_OFF_' ~ automation_slug ~ '_' ~ notification_token]) }}
+
+                    - if:
+                        - condition: template
+                          value_template: "{{ wait.trigger is none and is_state(light_entity, 'on') }}"
+                      then:
+                        - variables:
+                            window_active_now: >
+                              {% set current = now() %}
+                              {% set weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] %}
+                              {% set today = weekdays[current.weekday()] %}
+                              {% set yesterday = weekdays[(current.weekday() - 1) % 7] %}
+                              {% set current_time = current.strftime('%H:%M:%S') %}
+                              {% set days1 = slot1_days if slot1_days is iterable and slot1_days is not string else [] %}
+                              {% set days2 = slot2_days if slot2_days is iterable and slot2_days is not string else [] %}
+                              {% set active1 = days1 | length > 0 and (
+                                 (slot1_start <= slot1_stop and today in days1 and slot1_start <= current_time <= slot1_stop) or
+                                 (slot1_start > slot1_stop and
+                                  ((today in days1 and current_time >= slot1_start) or
+                                   (yesterday in days1 and current_time <= slot1_stop))
+                                 )
+                              ) %}
+                              {% set active2 = days2 | length > 0 and (
+                                 (slot2_start <= slot2_stop and today in days2 and slot2_start <= current_time <= slot2_stop) or
+                                 (slot2_start > slot2_stop and
+                                  ((today in days2 and current_time >= slot2_start) or
+                                   (yesterday in days2 and current_time <= slot2_stop))
+                                 )
+                              ) %}
+                              {{ active1 or active2 }}
+
+                        - repeat:
+                            sequence:
+                              - if:
+                                  - condition: template
+                                    value_template: >
+                                      {{ not (window_active_now | bool) and is_state(light_entity, 'on') }}
+                                then:
+                                  - wait_for_trigger:
+                                      - platform: event
+                                        event_type: mobile_app_notification_action
+                                        event_data:
+                                          action: "SILENCE_{{ automation_slug }}_{{ notification_token }}"
+                                      - platform: event
+                                        event_type: mobile_app_notification_action
+                                        event_data:
+                                          action: "TURN_OFF_{{ automation_slug }}_{{ notification_token }}"
+                                      - platform: state
+                                        entity_id: !input light_entity
+                                        to: "off"
+                                      - platform: time
+                                        at: !input slot1_start
+                                      - platform: time
+                                        at: !input slot2_start
+
+                                  - variables:
+                                      window_active_now: >
+                                        {% set current = now() %}
+                                        {% set weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] %}
+                                        {% set today = weekdays[current.weekday()] %}
+                                        {% set yesterday = weekdays[(current.weekday() - 1) % 7] %}
+                                        {% set current_time = current.strftime('%H:%M:%S') %}
+                                        {% set days1 = slot1_days if slot1_days is iterable and slot1_days is not string else [] %}
+                                        {% set days2 = slot2_days if slot2_days is iterable and slot2_days is not string else [] %}
+                                        {% set active1 = days1 | length > 0 and (
+                                           (slot1_start <= slot1_stop and today in days1 and slot1_start <= current_time <= slot1_stop) or
+                                           (slot1_start > slot1_stop and
+                                            ((today in days1 and current_time >= slot1_start) or
+                                             (yesterday in days1 and current_time <= slot1_stop))
+                                           )
+                                        ) %}
+                                        {% set active2 = days2 | length > 0 and (
+                                           (slot2_start <= slot2_stop and today in days2 and slot2_start <= current_time <= slot2_stop) or
+                                           (slot2_start > slot2_stop and
+                                            ((today in days2 and current_time >= slot2_start) or
+                                             (yesterday in days2 and current_time <= slot2_stop))
+                                           )
+                                        ) %}
+                                        {{ active1 or active2 }}
+
+                                  - choose:
+                                      - conditions:
+                                          - condition: template
+                                            value_template: >
+                                              {{ wait.trigger is not none and wait.trigger.platform == 'event' and
+                                                 wait.trigger.event.data.get('action', '') ==
+                                                 'SILENCE_' ~ automation_slug ~ '_' ~ notification_token }}
+                                        sequence:
+                                          - if:
+                                              - condition: template
+                                                value_template: "{{ notification_hass }}"
+                                            then:
+                                              - service: persistent_notification.dismiss
+                                                data:
+                                                  notification_id: "light_forgotten_on_{{ automation_slug }}"
+                                          - variables:
+                                              episode_silenced: true
+                                          - wait_template: "{{ is_state(light_entity, 'off') }}"
+                                      - conditions:
+                                          - condition: template
+                                            value_template: >
+                                              {{ wait.trigger is not none and wait.trigger.platform == 'event' and
+                                                 wait.trigger.event.data.get('action', '') ==
+                                                 'TURN_OFF_' ~ automation_slug ~ '_' ~ notification_token }}
+                                        sequence:
+                                          - service: light.turn_off
+                                            target:
+                                              entity_id: !input light_entity
+                            until:
+                              - condition: template
+                                value_template: >
+                                  {{ episode_ended | bool or is_state(light_entity, 'off') or
+                                     (wait.trigger is not none and wait.trigger.platform == 'state') or
+                                     window_active_now | bool or
+                                     (wait.trigger is not none and wait.trigger.platform == 'event' and
+                                      wait.trigger.event.data.get('action', '') in
+                                      ['SILENCE_' ~ automation_slug ~ '_' ~ notification_token,
+                                       'TURN_OFF_' ~ automation_slug ~ '_' ~ notification_token]) }}
+
+                - conditions:
+                    - condition: template
+                      value_template: >
+                        {{ wait.trigger is not none and wait.trigger.platform == 'event' and
+                           wait.trigger.event.data.get('action', '') ==
+                           'TURN_OFF_' ~ automation_slug ~ '_' ~ notification_token }}
+                  sequence:
+                    - service: light.turn_off
+                      target:
+                        entity_id: !input light_entity
+
+          until:
+            - condition: template
+              value_template: >
+                {{ episode_ended | bool or is_state(light_entity, 'off') or
+                   (wait.trigger is not none and wait.trigger.platform == 'state') or
+                   (wait.trigger is not none and wait.trigger.platform == 'event' and
+                    wait.trigger.event.data.get('action', '') in
+                    ['SILENCE_' ~ automation_slug ~ '_' ~ notification_token,
+                     'TURN_OFF_' ~ automation_slug ~ '_' ~ notification_token]) }}
+    else:
+      - if:
+          - condition: template
+            value_template: "{{ notification_hass }}"
+        then:
+          - service: persistent_notification.create
+            data:
+              notification_id: "light_forgotten_on_{{ automation_slug }}"
+              title: "💡 Forgotten light!"
+              message: !input notification_message
+
+      - if:
+          - condition: template
+            value_template: "{{ tts_speakers | length > 0 }}"
+        then:
+          - repeat:
+              for_each: "{{ tts_speakers }}"
+              sequence:
+                - service: "notify.alexa_media_{{ repeat.item | replace('media_player.', '') | slugify }}"
+                  data:
+                    message: !input notification_message
+                    data:
+                      type: announce
+      - wait_template: "{{ is_state(light_entity, 'off') }}"
+
+  - if:
+      - condition: template
+        value_template: "{{ notification_hass and not (episode_silenced | bool) }}"
+    then:
+      - service: persistent_notification.dismiss
+        data:
+          notification_id: "light_forgotten_on_{{ automation_slug }}"
+
+mode: single
+max_exceeded: silent
