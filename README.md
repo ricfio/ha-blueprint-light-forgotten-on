@@ -15,6 +15,8 @@ exclude times when leaving the light on is intentional, such as overnight.
 
 ## Installation
 
+[![Add blueprint to Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/ricfio/ha-blueprint-light-forgotten-on/blob/main/blueprints/automation/light-forgotten-on.yaml)
+
 Copy `blueprints/automation/light-forgotten-on.yaml` to:
 
 ```text
